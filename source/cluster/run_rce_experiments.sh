@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs the three experiments on one RCE compute node (all 5 LedgerNet nodes and the load generator on it).
 #
-#   sbatch cluster/run_rce_experiments.sh          # from the repository root, with ~/ln-venv set up
+#   sbatch cluster/run_rce_experiments.sh          # from the source/ folder, with ~/ln-venv set up
 #   squeue -u $USER                                # is it running?
 #   tail -f rce-run-<jobid>.log                    # follow it
 #   scancel <jobid>                                # stop it (the trap below cleans up)

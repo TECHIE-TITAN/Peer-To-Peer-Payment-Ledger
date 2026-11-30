@@ -1,4 +1,7 @@
-# LedgerNet: Peer-to-Peer Payment Ledger
+# LedgerNet: Peer-to-Peer Payment Ledger (source)
+
+This is the `source/` folder of the repository. Run every command below from here. The report, the presentation and the
+top-level overview are one level up.
 
 A permissioned payment ledger on five nodes. Transfers are signed with Ed25519, every account has a balance
 and a nonce, and the nodes agree on one order of transfers using Raft (crash faults only). Every node applies
@@ -12,7 +15,8 @@ the same committed log with the same deterministic rules, so all five hold ident
 | [docs/LedgerNet — Team Roles and Work Breakdown (Plain-Language Guide).pdf](docs/LedgerNet%20—%20Team%20Roles%20and%20Work%20Breakdown%20(Plain-Language%20Guide).pdf) | Who builds what, in plain language |
 | [docs/decisions.md](docs/decisions.md) | Decisions made and why |
 | [ledgernet/raft/README.md](ledgernet/raft/README.md) | Raft design note, safety argument, how to run the Raft tests |
-| [docs/submission/](docs/submission/README.md) | The final report (PDF), the presentation (PPTX) with its speaker plan, and an index of everything handed in |
+| [../report/](../report/report.pdf) | The final project report (PDF) with its Markdown source, figures and experiment tables |
+| [../presentation/](../presentation/presentation.pptx) | The presentation (PPTX) and the slide-by-slide speaker plan |
 
 ## Repository layout
 
