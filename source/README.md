@@ -15,8 +15,8 @@ the same committed log with the same deterministic rules, so all five hold ident
 | [docs/LedgerNet — Team Roles and Work Breakdown (Plain-Language Guide).pdf](docs/LedgerNet%20—%20Team%20Roles%20and%20Work%20Breakdown%20(Plain-Language%20Guide).pdf) | Who builds what, in plain language |
 | [docs/decisions.md](docs/decisions.md) | Decisions made and why |
 | [ledgernet/raft/README.md](ledgernet/raft/README.md) | Raft design note, safety argument, how to run the Raft tests |
-| [../report/](../report/report.pdf) | The final project report (PDF) with its Markdown source, figures and experiment tables |
-| [../presentation/](../presentation/presentation.pptx) | The presentation (PPTX) and the slide-by-slide speaker plan |
+| [../report.pdf](../report.pdf) | The final project report (PDF); its Markdown source, figures and experiment tables are in [../report_source/](../report_source) |
+| [../presentation.pptx](../presentation.pptx) | The presentation (PPTX); the slide-by-slide speaker plan is [../slides.md](../slides.md) |
 
 ## Repository layout
 
