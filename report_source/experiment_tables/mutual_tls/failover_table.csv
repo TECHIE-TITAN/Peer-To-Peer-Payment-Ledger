@@ -1,3 +1,0 @@
-metric,runs,mean_ms,median_ms,p95_ms,min_ms,max_ms
-election_ms,5,242.1,241.9,275.5,207.9,279.0
-unavailability_ms,5,240.4,240.2,272.0,208.2,275.2

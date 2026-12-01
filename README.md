@@ -138,20 +138,6 @@ To copy the results to your laptop, run this on the laptop:
 scp -r <user>@rce.iiit.ac.in:~/LedgerNet/source/results ~/rce-results
 ```
 
-## Running on several machines (not tested)
-
-The nodes take their address from the cluster file, so they can run on separate machines, but we have only run them
-all on one machine. The steps would be:
-
-1. Copy `cluster/cluster.local.yaml` to `cluster.yaml` and put each machine's real address in its node's `host`.
-2. Generate the certificates once (`python -m ledgernet.net.tls generate pki n1 n2 n3 n4 n5`). Give each machine
-   `ca.pem` plus its own `nX.pem` and `nX.key`. Keep the `client` and `admin` certificates on the machine that runs
-   wallets and tools.
-3. Put the same `cluster.yaml` and `config/genesis.json` on every machine, open the ports between them, and start
-   one node per machine: `python -m ledgernet.node --config cluster.yaml --id n1` (then `n2` to `n5`).
-4. Run wallets with `--tls-dir` pointing at the folder with the `client` certificate. On a slower network, raise the
-   election timeout in the file.
-
 ## Layout of `source/`
 
 ```
