@@ -15,9 +15,9 @@ identical balances even when nodes crash, messages are lost, or the network spli
 | Item | Where |
 |---|---|
 | Source code | `source/`: all the code, the tests and the design documents (the whole system lives here) |
-| Project report | `report.pdf` (14 pages). Its Markdown source, figures and the summary tables of the experiment runs are in `report_source/` |
-| Presentation | `presentation.pptx` (8 to 10 minutes) |
-| Slide-by-slide content and speaker script | `slides.md` |
+| Project report | `report.pdf` |
+| Project proposal | `proposal.pdf` |
+| Presentation | `presentation.pdf` (8 to 10 minutes) |
 | This file | `README.md` (continuous-integration settings are in `.github/`) |
 
 ## Requirements
@@ -170,5 +170,5 @@ Documentation inside the source: `source/docs/implementation.md` (the design and
 - The cluster is a fixed five nodes; there is no adding or removing nodes.
 - Balance reads come from the node's local copy and may be a moment behind.
 - The cluster launcher runs all five nodes on one machine. Spreading them over separate machines (SSH mode) is not
-  implemented (see above for the untested steps). `cluster/run_rce_experiments.sh` runs the experiments with all five nodes on a single RCE compute node.
+  implemented. `cluster/run_rce_experiments.sh` runs the experiments with all five nodes on a single RCE compute node.
 - The measurements in the report come from one laptop, so they do not include real network latency.
