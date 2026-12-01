@@ -129,9 +129,9 @@ keys at rest are not passphrase-protected, and a signed transfer has no cluster 
 | Raft consensus and its test lab | P | done; full Raft suite and chaos seeds pass; runs on the real cluster |
 | Ledger, storage, auditor, load generator, analysis | A | done; the auditor passes after every end-to-end scenario |
 | Networking, node program, wallet, launcher, e2e scenarios S1 to S9, experiments, demo | V | done and verified on 5 local processes |
-| Multi-machine (RCE) deployment | V | not done: the launcher supports local mode only |
+| RCE cluster | P | done: the experiments ran on one compute node (see the top-level README). Nodes on separate machines: not tested |
 
-Measured on one laptop (5 nodes and the load generator on the same machine, so no real network latency):
-leader failover takes about 200 ms to elect a new leader with a 150 to 300 ms election timeout, the cluster
-commits all offered load up to about 1,200 transfers per second and saturates at about 2,000, and a node with a
-snapshot recovers in about 1 second at 100,000 log entries against about 12 seconds for full replay.
+Measured on one laptop (5 nodes and the load generator on the same machine, so no real network latency, mutual TLS on):
+a new leader is elected about 240 ms after the old one is killed, the cluster commits all offered load up to about
+400 transfers per second and saturates at about 480, and a node with snapshots recovers in under a second at 50,000
+log entries against about 7 seconds for full replay. The full tables are in `../report.pdf`.

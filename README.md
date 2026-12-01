@@ -106,6 +106,52 @@ python analysis/failover.py results/failover/<timestamp> --out results/figures
 
 Results are written to `results/<experiment>/<timestamp>/`.
 
+## Run on the RCE cluster (SLURM)
+
+Run on a compute node, not on the login (master) node. The system Python on the compute nodes is old, so use
+`/usr/bin/python3.11`. Keep node data on the node's local disk (`/tmp`), not on the shared home folder, because `fsync`
+on a network filesystem distorts every latency number. The script below does this for you.
+
+```bash
+# once, on the login node: get the code and make a virtual environment
+git clone https://github.com/TECHIE-TITAN/Peer-To-Peer-Payment-Ledger.git LedgerNet && cd LedgerNet/source
+/usr/bin/python3.11 -m venv ~/ln-venv && source ~/ln-venv/bin/activate
+pip install -e ".[dev]" && make proto
+
+# the three experiments (all 5 nodes and the load generator on one compute node), as a batch job
+sbatch cluster/run_rce_experiments.sh
+squeue -u $USER                      # is it running?
+tail -f rce-run-<jobid>.log          # follow it; results end up in source/results/
+sacct -j <jobid>                     # state when it has finished
+
+# or work interactively on a compute node: the demo and the tests
+salloc -N 1 -c 12 --time=01:00:00
+srun --pty bash -l                   # a shell on the compute node
+cd LedgerNet/source && source ~/ln-venv/bin/activate
+GRPC_ENABLE_FORK_SUPPORT=0 python -m cluster.demo --auto
+pytest -q --ignore=tests/e2e
+```
+
+To copy the results to your laptop, run this on the laptop:
+
+```bash
+scp -r <user>@rce.iiit.ac.in:~/LedgerNet/source/results ~/rce-results
+```
+
+## Running on several machines (not tested)
+
+The nodes take their address from the cluster file, so they can run on separate machines, but we have only run them
+all on one machine. The steps would be:
+
+1. Copy `cluster/cluster.local.yaml` to `cluster.yaml` and put each machine's real address in its node's `host`.
+2. Generate the certificates once (`python -m ledgernet.net.tls generate pki n1 n2 n3 n4 n5`). Give each machine
+   `ca.pem` plus its own `nX.pem` and `nX.key`. Keep the `client` and `admin` certificates on the machine that runs
+   wallets and tools.
+3. Put the same `cluster.yaml` and `config/genesis.json` on every machine, open the ports between them, and start
+   one node per machine: `python -m ledgernet.node --config cluster.yaml --id n1` (then `n2` to `n5`).
+4. Run wallets with `--tls-dir` pointing at the folder with the `client` certificate. On a slower network, raise the
+   election timeout in the file.
+
 ## Layout of `source/`
 
 ```
@@ -138,5 +184,5 @@ Documentation inside the source: `source/docs/implementation.md` (the design and
 - The cluster is a fixed five nodes; there is no adding or removing nodes.
 - Balance reads come from the node's local copy and may be a moment behind.
 - The cluster launcher runs all five nodes on one machine. Spreading them over separate machines (SSH mode) is not
-  implemented. `cluster/run_rce_experiments.sh` runs the experiments with all five nodes on a single RCE compute node.
+  implemented (see above for the untested steps). `cluster/run_rce_experiments.sh` runs the experiments with all five nodes on a single RCE compute node.
 - The measurements in the report come from one laptop, so they do not include real network latency.
