@@ -27,6 +27,7 @@ from ledgernet.common.types import NodeId, TxStatus
 from ledgernet.gen import ledgernet_pb2 as pb
 from ledgernet.gen import ledgernet_pb2_grpc as pb_grpc
 from ledgernet.net.convert import optional_id_to_proto, raft_status_to_proto
+from ledgernet.net.tls import ADMIN_IDENTITY, require_identity
 
 logger = logging.getLogger(__name__)
 
@@ -151,10 +152,19 @@ class FaultInjectorLike(Protocol):
 
 
 class AdminServicer(pb_grpc.AdminServicer):
-    def __init__(self, injector: FaultInjectorLike) -> None:
+    """Fault injection. With `require_admin_certificate` (TLS is on) only the operator's ``admin`` certificate may
+    call it: no node, wallet or other member can cut the cluster off from itself."""
+
+    def __init__(self, injector: FaultInjectorLike, *, require_admin_certificate: bool = False) -> None:
         self._injector = injector
+        self._require_admin_certificate = require_admin_certificate
+
+    async def _authorize(self, context) -> None:
+        if self._require_admin_certificate:
+            await require_identity(context, {ADMIN_IDENTITY})
 
     async def SetFaults(self, request: pb.SetFaultsRequest, context) -> pb.Empty:
+        await self._authorize(context)
         rules = list(request.rules)
         for rule in rules:
             problem = _rule_problem(rule)
@@ -165,6 +175,7 @@ class AdminServicer(pb_grpc.AdminServicer):
         return pb.Empty()
 
     async def ClearFaults(self, request: pb.Empty, context) -> pb.Empty:
+        await self._authorize(context)
         self._injector.clear()
         logger.info("fault rules cleared")
         return pb.Empty()

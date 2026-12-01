@@ -4,6 +4,10 @@ Client side: one lazily created, reused `grpc.aio` channel per peer. Every call 
 injector and has a deadline; any gRPC or timeout failure becomes `TransportError`, which is the only error
 Raft knows how to handle.
 
+With TLS (`tls=`) every channel and the server use mutual TLS and the Raft service accepts a message only from the
+certificate of the node it claims to come from (see ledgernet.net.tls); without it the transport is plaintext, as
+before, and logs a warning.
+
 Server side: `start(handler)` builds the node's single gRPC server. The Raft service is added here because it
 needs the handler (the RaftNode). The Ledger and Admin services share the same port: node.py passes
 `extra_services`, a function that registers them on the server before it starts (a grpc.aio server cannot
@@ -16,7 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import Any
 
 import grpc
@@ -36,6 +40,7 @@ from ledgernet.gen import ledgernet_pb2 as pb
 from ledgernet.gen import ledgernet_pb2_grpc as pb_grpc
 from ledgernet.net.convert import from_proto, to_proto
 from ledgernet.net.faults import FaultInjector
+from ledgernet.net.tls import TlsSetup, require_identity
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +69,7 @@ class GrpcTransport(Transport):
         *,
         listen_address: str | None = None,
         extra_services: Callable[[grpc.aio.Server], None] | None = None,
+        tls: TlsSetup | None = None,
     ) -> None:
         """`peer_addresses` maps node id -> "host:port" (it may include this node itself).
 
@@ -81,6 +87,7 @@ class GrpcTransport(Transport):
             listen_address = own
         self._listen_address = listen_address
         self._extra_services = extra_services
+        self._tls = tls
         self._server: grpc.aio.Server | None = None
         self._channels: dict[NodeId, grpc.aio.Channel] = {}
         self._stubs: dict[NodeId, pb_grpc.RaftStub] = {}
@@ -92,10 +99,19 @@ class GrpcTransport(Transport):
         if self._server is not None:
             raise RuntimeError("transport already started")
         server = grpc.aio.server(options=GRPC_OPTIONS)
-        pb_grpc.add_RaftServicer_to_server(_RaftServicer(handler), server)
+        allowed = (
+            set(self._peers) if self._tls is not None else None
+        )  # only the other nodes may speak Raft to us
+        pb_grpc.add_RaftServicer_to_server(_RaftServicer(handler, allowed), server)
         if self._extra_services is not None:
             self._extra_services(server)
-        self.port = server.add_insecure_port(self._listen_address)
+        if self._tls is not None:
+            self.port = server.add_secure_port(self._listen_address, self._tls.server_credentials())
+        else:
+            logger.warning(
+                "%s: TLS is OFF, so Raft traffic is unencrypted and unauthenticated", self._node_id
+            )
+            self.port = server.add_insecure_port(self._listen_address)
         if self.port == 0:
             raise TransportError(f"cannot listen on {self._listen_address}")
         await server.start()
@@ -118,7 +134,10 @@ class GrpcTransport(Transport):
             address = self._peers.get(target)
             if address is None:
                 raise TransportError(f"unknown peer {target}")
-            channel = grpc.aio.insecure_channel(address, options=CHANNEL_OPTIONS)
+            if self._tls is not None:
+                channel = self._tls.secure_channel(address, CHANNEL_OPTIONS)
+            else:
+                channel = grpc.aio.insecure_channel(address, options=CHANNEL_OPTIONS)
             self._channels[target] = channel
             stub = self._stubs[target] = pb_grpc.RaftStub(channel)
         return stub
@@ -150,20 +169,31 @@ class GrpcTransport(Transport):
 
 
 class _RaftServicer(pb_grpc.RaftServicer):
-    """Server side: proto -> dataclass -> RaftNode handler -> dataclass -> proto."""
+    """Server side: proto -> dataclass -> RaftNode handler -> dataclass -> proto.
 
-    def __init__(self, handler: RaftRpcHandler) -> None:
+    `allowed_peers` is the set of node ids that may call (None means anyone, the plaintext case). A caller must
+    present the certificate of the node id written in its message, so n2 cannot vote or lead as n3."""
+
+    def __init__(self, handler: RaftRpcHandler, allowed_peers: Collection[str] | None = None) -> None:
         self._handler = handler
+        self._allowed_peers = allowed_peers
+
+    async def _authorize(self, context, claimed_id: str) -> None:
+        if self._allowed_peers is not None:
+            await require_identity(context, self._allowed_peers, claimed=claimed_id)
 
     async def RequestVote(self, request: pb.RequestVoteRequest, context) -> pb.RequestVoteResponse:
+        await self._authorize(context, request.candidate_id)
         return to_proto(await self._handler.on_request_vote(from_proto(request)))
 
     async def AppendEntries(self, request: pb.AppendEntriesRequest, context) -> pb.AppendEntriesResponse:
+        await self._authorize(context, request.leader_id)
         return to_proto(await self._handler.on_append_entries(from_proto(request)))
 
     async def InstallSnapshot(
         self, request: pb.InstallSnapshotRequest, context
     ) -> pb.InstallSnapshotResponse:
+        await self._authorize(context, request.leader_id)
         return to_proto(await self._handler.on_install_snapshot(from_proto(request)))
 
 

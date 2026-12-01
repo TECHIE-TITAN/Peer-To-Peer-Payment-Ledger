@@ -34,6 +34,7 @@ from ledgernet.ledger.genesis import load_genesis
 from ledgernet.net.faults import FaultInjector
 from ledgernet.net.grpc_transport import GrpcTransport
 from ledgernet.net.services import AdminServicer, LedgerServicer, register_services
+from ledgernet.net.tls import TlsError, TlsSetup, load_tls
 from ledgernet.node_config import ClusterConfig, load_cluster_config
 from ledgernet.raft.node import RaftNode
 from ledgernet.testing.fakes import (
@@ -78,6 +79,8 @@ class Node:
         self._consensus_kind, self._storage_kind, self._ledger_kind = consensus, storage, ledger
         self._unsafe_debug = unsafe_debug
         self._enable_admin = enable_admin
+        # Mutual TLS when the cluster config has a `tls:` section (the node's own certificate and the CA).
+        self._tls: TlsSetup | None = load_tls(config.tls_dir, node_id) if config.tls_dir else None
         # events.py is process-global; tests that run several nodes in one process turn this off.
         self._configure_events = configure_events
 
@@ -122,12 +125,13 @@ class Node:
         self._started = True
         events.emit("SERVING", port=self.port)
         logger.info(
-            "%s serving on port %s (consensus=%s storage=%s ledger=%s)",
+            "%s serving on port %s (consensus=%s storage=%s ledger=%s tls=%s)",
             self.node_id,
             self.port,
             self._consensus_kind,
             self._storage_kind,
             self._ledger_kind,
+            "mutual" if self._tls else "off",
         )
 
     async def stop(self) -> None:
@@ -175,7 +179,11 @@ class Node:
                 self.config.submit_timeout_s,
                 self._unsafe_debug,
             ),
-            admin=AdminServicer(self.injector) if self._enable_admin else None,
+            admin=(
+                AdminServicer(self.injector, require_admin_certificate=self._tls is not None)
+                if self._enable_admin
+                else None
+            ),
         )
 
     def _build_raft(self) -> None:
@@ -187,6 +195,7 @@ class Node:
             self.injector,
             listen_address=self.spec.address,
             extra_services=self._register_client_services,
+            tls=self._tls,
         )
         self.consensus = RaftNode(
             self.node_id,
@@ -201,7 +210,11 @@ class Node:
     async def _start_standalone_server(self) -> None:
         server = grpc.aio.server()
         self._register_client_services(server)
-        self.port = server.add_insecure_port(self.spec.address)
+        if self._tls is not None:
+            self.port = server.add_secure_port(self.spec.address, self._tls.server_credentials())
+        else:
+            logger.warning("%s: TLS is OFF: traffic is unencrypted and unauthenticated", self.node_id)
+            self.port = server.add_insecure_port(self.spec.address)
         if self.port == 0:
             raise RuntimeError(f"cannot listen on port {self.spec.port}")
         await server.start()
@@ -275,7 +288,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         config = load_cluster_config(args.config)
         data_dir = config.node(args.id).data_dir
-    except (OSError, ValueError, KeyError) as exc:
+        if config.tls_dir:
+            load_tls(config.tls_dir, args.id)  # fail with a clear message if the certificates are missing
+    except (OSError, ValueError, KeyError, TlsError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     _configure_logging(data_dir, args.log_level)
