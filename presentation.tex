@@ -124,19 +124,6 @@
   \end{columns}
 \end{frame}
 
-% ================= 5. How one payment travels
-\begin{frame}{How one payment travels}
-  \begin{center}
-  \begin{tikzpicture}[node distance=7mm]
-    \node[box,text width=9.5cm] (s1) {\textbf{1.} Wallet signs the payment, sends it to any node};
-    \node[box,text width=9.5cm,below=of s1] (s2) {\textbf{2.} A follower replies with the \key{leader}'s address};
-    \node[box,text width=9.5cm,below=of s2] (s3) {\textbf{3.} Leader \key{saves it to disk} and sends it to the others};
-    \node[box,text width=9.5cm,below=of s3] (s4) {\textbf{4.} \key{3 of 5} have saved it: it is \key{committed}};
-    \node[box,text width=9.5cm,below=of s4] (s5) {\textbf{5.} Every node applies it; Alice gets the result};
-    \foreach \a/\b in {s1/s2,s2/s3,s3/s4,s4/s5} \draw[arr] (\a) -- (\b);
-  \end{tikzpicture}
-  \end{center}
-\end{frame}
 
 % ================= 6. How Raft works
 \begin{frame}{How Raft works}
@@ -167,6 +154,38 @@
   \end{columns}
 \end{frame}
 
+% ================= Raft and Paxos (course, Lecture 15)
+\begin{frame}{Raft and Paxos}
+  \begin{center}
+  \renewcommand{\arraystretch}{1.6}
+  \begin{tabular}{p{5.6cm}p{5.6cm}}
+    \key{\large Paxos (course)} & \key{\large Raft (ours)}\\ \hline
+    Proposal number & \key{Term}\\
+    Prepare / Promise & \key{RequestVote}\\
+    Accepted by a majority & \key{AppendEntries}, 3 of 5\\
+    Stable storage & \key{Write-ahead log}, \texttt{fsync}\\
+    One proposer for progress & \key{One leader}
+  \end{tabular}
+  \end{center}
+  \vspace{2mm}
+  \centering\small Raft is equivalent to Multi-Paxos, with a leader built in.
+\end{frame}
+
+
+% ================= 5. How one payment travels
+\begin{frame}{How one payment travels}
+  \begin{center}
+  \begin{tikzpicture}[node distance=7mm]
+    \node[box,text width=9.5cm] (s1) {\textbf{1.} Wallet signs the payment, sends it to any node};
+    \node[box,text width=9.5cm,below=of s1] (s2) {\textbf{2.} A follower replies with the \key{leader}'s address};
+    \node[box,text width=9.5cm,below=of s2] (s3) {\textbf{3.} Leader \key{saves it to disk} and sends it to the others};
+    \node[box,text width=9.5cm,below=of s3] (s4) {\textbf{4.} \key{3 of 5} have saved it: it is \key{committed}};
+    \node[box,text width=9.5cm,below=of s4] (s5) {\textbf{5.} Every node applies it; Alice gets the result};
+    \foreach \a/\b in {s1/s2,s2/s3,s3/s4,s4/s5} \draw[arr] (\a) -- (\b);
+  \end{tikzpicture}
+  \end{center}
+\end{frame}
+
 % ================= 7. When things fail
 \begin{frame}{When things fail}
   \begin{columns}[T]
@@ -184,6 +203,29 @@
     \end{column}
   \end{columns}
 \end{frame}
+
+% ================= Why it works, and why crashes only (course, Lectures 14, 15)
+\begin{frame}{Why it works, and why crashes only}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      {\Large\key{FLP}}
+      \begin{itemize}\setlength\itemsep{1.2ex}
+        \item Async network + 1 crash: agreement can \key{never be guaranteed}
+        \item Raft is always \key{safe}, and makes progress when the network is calm
+        \item \key{Random timeouts} and one leader avoid endless competing votes
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      {\Large\key{Fault model}}
+      \begin{itemize}\setlength\itemsep{1.2ex}
+        \item Crashes: need a majority, $n \ge 2f+1$. 5 nodes, $f=2$
+        \item Liars (Byzantine): need $n > 3f$. 1 liar needs 4 nodes, 2 need 7
+        \item We chose \key{crashes only}
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
 
 % ================= 8. The ledger rules
 \begin{frame}{The ledger rules}
@@ -209,6 +251,22 @@
     \end{column}
   \end{columns}
 \end{frame}
+
+% ================= A transfer is a transaction (course, Lecture 16)
+\begin{frame}{A transfer is a transaction}
+  \begin{center}
+  \renewcommand{\arraystretch}{1.5}
+  \begin{tabular}{r@{\hspace{6mm}}l}
+    \key{\large Atomicity}    & debit and credit happen together or not at all\\
+    \key{\large Consistency}  & total money never changes\\
+    \key{\large Isolation}    & one transfer at a time, in log order\\
+    \key{\large Durability}   & saved with \texttt{fsync} before we reply
+  \end{tabular}
+  \end{center}
+  \vspace{2mm}
+  \centering\small No two-phase commit needed: one replicated ledger holds both accounts.
+\end{frame}
+
 
 % ================= 9. Security
 \begin{frame}{Security}
