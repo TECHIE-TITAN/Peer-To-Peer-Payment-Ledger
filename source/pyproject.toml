@@ -43,11 +43,11 @@ markers = [
 [tool.black]
 line-length = 110
 # Frozen contracts are copied verbatim from docs/implementation.md Section 3; never reformat them.
-extend-exclude = "ledgernet/(common|testing)/|tests/contract/"
+extend-exclude = "ledgernet/(common|testing|gen)/|tests/contract/"
 
 [tool.ruff]
 line-length = 110
-extend-exclude = ["ledgernet/common", "ledgernet/testing", "tests/contract"]
+extend-exclude = ["ledgernet/common", "ledgernet/testing", "ledgernet/gen", "tests/contract"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["E402"]
