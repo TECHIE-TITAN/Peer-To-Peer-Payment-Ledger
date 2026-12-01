@@ -1,7 +1,7 @@
 # ruff: noqa: TRY004  (a malformed config file is bad input, so every check raises ValueError, as in genesis.py)
 """Cluster configuration loader (V7.5): reads and validates `cluster/*.yaml` (implementation.md 3.12).
 
-Paths in the file (`genesis`, `data_dir`) are used as written, so relative paths mean "relative to the
+Paths in the file (`genesis`, `data_dir`, `tls.dir`) are used as written, so relative paths mean "relative to the
 directory the node is started from" (the repo root, for the launcher).
 """
 
@@ -36,6 +36,7 @@ class ClusterConfig:
     raft: RaftConfig
     submit_timeout_s: float
     nodes: tuple[NodeSpec, ...]
+    tls_dir: str | None = None  # directory with the certificates (ledgernet.net.tls); None means no TLS
 
     def node(self, node_id: NodeId) -> NodeSpec:
         for spec in self.nodes:
@@ -62,7 +63,7 @@ def load_cluster_config(path: str) -> ClusterConfig:
 def parse_cluster_config(doc: Any) -> ClusterConfig:
     if not isinstance(doc, dict):
         raise ValueError("config must be a mapping")
-    unknown = set(doc) - {"genesis", "raft", "submit_timeout_s", "nodes"}
+    unknown = set(doc) - {"genesis", "raft", "submit_timeout_s", "nodes", "tls"}
     if unknown:
         raise ValueError(f"unknown top-level key(s): {', '.join(sorted(unknown))}")
 
@@ -81,7 +82,22 @@ def parse_cluster_config(doc: Any) -> ClusterConfig:
         raft=_parse_raft(doc.get("raft") or {}),
         submit_timeout_s=float(submit_timeout_s),
         nodes=_parse_nodes(doc.get("nodes")),
+        tls_dir=_parse_tls(doc.get("tls")),
     )
+
+
+def _parse_tls(raw: Any) -> str | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("'tls' must be a mapping like {dir: pki}")
+    unknown = set(raw) - {"dir"}
+    if unknown:
+        raise ValueError(f"unknown tls setting(s): {', '.join(sorted(unknown))}")
+    directory = raw.get("dir")
+    if not isinstance(directory, str) or not directory:
+        raise ValueError("'tls.dir' must be the path of the directory with the certificates")
+    return directory
 
 
 def _parse_raft(raw: Any) -> RaftConfig:
