@@ -67,7 +67,7 @@ class GrpcTransport(Transport):
     ) -> None:
         """`peer_addresses` maps node id -> "host:port" (it may include this node itself).
 
-        `listen_address` defaults to every interface on this node's own port from `peer_addresses`.
+        `listen_address` defaults to this node's own "host:port" from `peer_addresses` (not to every interface).
         `extra_services` registers the Ledger/Admin services on the server before it starts.
         """
         self._node_id = node_id
@@ -78,7 +78,7 @@ class GrpcTransport(Transport):
             own = peer_addresses.get(node_id)
             if own is None:
                 raise ValueError(f"no listen_address given and {node_id} is not in peer_addresses")
-            listen_address = f"0.0.0.0:{own.rsplit(':', 1)[1]}"
+            listen_address = own
         self._listen_address = listen_address
         self._extra_services = extra_services
         self._server: grpc.aio.Server | None = None

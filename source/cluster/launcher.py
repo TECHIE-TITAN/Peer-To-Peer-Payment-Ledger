@@ -53,6 +53,7 @@ class Cluster:
         storage: str = "file",
         ledger: str = "sqlite",
         unsafe_debug: bool = False,
+        enable_admin: bool = True,
         cwd: str | None = None,
         python: str | None = None,
     ) -> None:
@@ -64,6 +65,8 @@ class Cluster:
         self._flags = ["--consensus", consensus, "--storage", storage, "--ledger", ledger]
         if unsafe_debug:
             self._flags.append("--unsafe-debug")
+        if enable_admin:
+            self._flags.append("--enable-admin")  # partitions and message loss go through the Admin service
         # LEDGERNET_LOG_LEVEL=DEBUG makes every node log Raft's decisions (to <data_dir>/node.log).
         self._flags += ["--log-level", os.environ.get("LEDGERNET_LOG_LEVEL", "INFO")]
         self._cwd = cwd or os.getcwd()

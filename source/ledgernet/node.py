@@ -2,6 +2,7 @@
 
     python -m ledgernet.node --config cluster/cluster.local.yaml --id n3
         [--consensus raft|single] [--storage file|memory] [--ledger sqlite|reference] [--unsafe-debug]
+        [--enable-admin]
 
 The three swap flags let integration replace one fake at a time (docs/implementation.md Section 8):
 
@@ -10,8 +11,10 @@ The three swap flags let integration replace one fake at a time (docs/implementa
     --storage memory     InMemoryLogStore + InMemorySnapshotStore   |  file: FileLogStore + FileSnapshotStore
     --ledger reference   ReferenceLedger                            |  sqlite: SqliteLedger
 
-One gRPC port per node serves the Raft, Ledger and Admin services. With Raft, the transport builds the server
-(it needs the RaftNode as handler) and `extra_services` adds the other two before it starts.
+One gRPC port per node serves the Raft and Ledger services, and the Admin (fault-injection) service only when the node
+is started with --enable-admin: anyone who can reach the port could otherwise cut the cluster off from itself. The port
+is bound to the host written in the cluster config (127.0.0.1 for a local cluster), not to every interface. With Raft,
+the transport builds the server (it needs the RaftNode as handler) and `extra_services` adds the others before it starts.
 """
 
 from __future__ import annotations
@@ -59,6 +62,7 @@ class Node:
         storage: str = "file",
         ledger: str = "sqlite",
         unsafe_debug: bool = False,
+        enable_admin: bool = False,
         configure_events: bool = True,
     ) -> None:
         for value, choices, what in (
@@ -73,6 +77,7 @@ class Node:
         self.node_id = node_id
         self._consensus_kind, self._storage_kind, self._ledger_kind = consensus, storage, ledger
         self._unsafe_debug = unsafe_debug
+        self._enable_admin = enable_admin
         # events.py is process-global; tests that run several nodes in one process turn this off.
         self._configure_events = configure_events
 
@@ -170,7 +175,7 @@ class Node:
                 self.config.submit_timeout_s,
                 self._unsafe_debug,
             ),
-            admin=AdminServicer(self.injector),
+            admin=AdminServicer(self.injector) if self._enable_admin else None,
         )
 
     def _build_raft(self) -> None:
@@ -180,7 +185,7 @@ class Node:
             self.config.addresses(),
             self.config.raft.rpc_timeout_ms,
             self.injector,
-            listen_address=f"0.0.0.0:{self.spec.port}",
+            listen_address=self.spec.address,
             extra_services=self._register_client_services,
         )
         self.consensus = RaftNode(
@@ -196,7 +201,7 @@ class Node:
     async def _start_standalone_server(self) -> None:
         server = grpc.aio.server()
         self._register_client_services(server)
-        self.port = server.add_insecure_port(f"0.0.0.0:{self.spec.port}")
+        self.port = server.add_insecure_port(self.spec.address)
         if self.port == 0:
             raise RuntimeError(f"cannot listen on port {self.spec.port}")
         await server.start()
@@ -229,6 +234,7 @@ async def run(args: argparse.Namespace) -> int:
         storage=args.storage,
         ledger=args.ledger,
         unsafe_debug=args.unsafe_debug,
+        enable_admin=args.enable_admin,
     )
     stop_requested = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -255,6 +261,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--storage", choices=STORAGE_CHOICES, default="file")
     p.add_argument("--ledger", choices=LEDGER_CHOICES, default="sqlite")
     p.add_argument("--unsafe-debug", action="store_true", help="honour skip_precheck (forged-tx test only)")
+    p.add_argument(
+        "--enable-admin",
+        action="store_true",
+        help="serve the fault-injection Admin service (tests and demos only)",
+    )
     p.add_argument("--log-level", default="INFO")
     return p.parse_args(argv)
 
