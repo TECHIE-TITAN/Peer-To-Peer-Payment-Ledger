@@ -8,7 +8,7 @@ Pranjal Garg (2024101108), Anushka Sinha (2024101141), Vansh Goyal (2024101044)
 
 LedgerNet is a permissioned payment ledger replicated over five nodes with no central server. Users hold Ed25519 key pairs and send signed transfers to any node. The nodes agree on one total order of transfers using Raft, which we implemented from scratch, and every node then validates and applies the committed transfers with the same deterministic rules. The result is that all five nodes hold identical balances even when nodes crash, messages are lost or delayed, or the network splits.
 
-We built the full stack: the Raft consensus engine, the ledger state machine on SQLite, a write-ahead log and snapshot files, a gRPC transport with built-in fault injection, a wallet and client library, a cluster launcher, an offline auditor, a load generator and the analysis scripts. We verify it with a simulated-time Raft test lab with continuous safety checking, a differential test of the ledger against an executable specification, and nine end-to-end scenarios on five real processes. On one laptop the cluster elects a new leader in about 200 ms after the leader is killed and loses no acknowledged transfer. The measurements are in Section 8.
+We built the full stack: the Raft consensus engine, the ledger state machine on SQLite, a write-ahead log and snapshot files, a gRPC transport with built-in fault injection, a wallet and client library, a cluster launcher, an offline auditor, a load generator and the analysis scripts. We verify it with a simulated-time Raft test lab with continuous safety checking, a differential test of the ledger against an executable specification, and nine end-to-end scenarios on five real processes. On one laptop the cluster elects a new leader in about 240 ms after the leader is killed and loses no acknowledged transfer, and a restarted node with a 50,000-entry log recovers in 0.8 s with snapshots instead of 7.2 s without them. The measurements are in Section 8. Every connection to and between nodes uses mutual TLS, so a caller without a certificate from the cluster's own authority is refused.
 
 ## 1. Introduction
 
@@ -155,20 +155,25 @@ Each log entry, accepted or rejected, is mixed into a running SHA-256 chain toge
 
 Nodes and clients communicate over gRPC with Protocol Buffers. One port per node serves three services: Raft (node to node), Ledger (submit transfer, get account, get receipt, get status) and Admin (fault injection). The transport has fault injection built in: on command it can drop a share of messages, delay them, duplicate them, or cut chosen nodes off completely, which is how we create partitions without root access. The client library finds the leader, follows redirect hints, backs off on elections and resubmits identical bytes after a retry, which is safe because of the nonce. When a request times out with an unknown outcome, it looks the transfer up by receipt instead of guessing.
 
-### 7.2 Launcher, wallet and demo
+### 7.2 Securing the network
+
+The ports are protected with mutual TLS. A small certificate authority signs one certificate per node (named after the node id), one for the operator (`admin`) and one for wallets (`client`), and a caller that cannot present a certificate from this authority is refused during the TLS handshake. Each service then checks who is calling: the Raft service accepts a message only from the certificate of the node whose id is written in the message, so one node cannot vote or lead as another; the fault-injection service is off unless a node is started with `--enable-admin` and then answers only to the operator's certificate; and nodes bind to the address in the cluster configuration instead of every interface. Wallets need a certificate too, because gRPC's Python interface cannot make client certificates optional. TLS decides who may reach a node. What protects the money is still the signature and the nonce inside each transfer.
+
+### 7.3 Launcher, wallet and demo
 
 The cluster launcher starts one real process per node, kills a node with SIGKILL (the crash that matters), restarts it from its own data directory, splits and heals the network, and waits until all nodes agree. The wallet command-line tool creates keys, writes the genesis file, sends transfers, shows balances and prints a status table with every node's role, term, commit index and state hash. A scripted live demo runs four scenarios and ends with the offline audit.
 
-### 7.3 How we tested it
+### 7.4 How we tested it
 
 | Level | What it checks |
 |---|---|
 | Raft test lab | Five Raft nodes in one process on a simulated clock and network, with crashes, partitions, message loss, delay and duplication. Safety is checked every 20 simulated milliseconds: one leader per term, identical committed logs, identical applied state at every index, commit index never moving backwards, and every acknowledged entry present in every later leader. Runs are reproducible from a seed |
 | Direct rule tests | Each Raft rule exercised on a single node, one message at a time |
-| Deliberate bug injection | We broke the Raft code in five ways (for example committing old-term entries by counting copies, skipping the vote's log check, not saving the vote). Each made a test fail |
+| Deliberate bug injection | We broke the Raft code in five ways (for example committing old-term entries by counting copies, skipping the vote's log check, not saving the vote) and the security checks in six ways (for example not checking that a certificate matches the id in a Raft message). Each made a test fail |
 | Ledger differential test | Thousands of generated transfer streams (double spends, replays, forged signatures, garbage, overdrafts) fed to both the SQLite ledger and a simple executable specification, comparing every result and hash |
 | Storage crash tests | The log file cut at every byte offset, and corrupted snapshots, to check that exactly the fully written part survives |
 | End-to-end scenarios | Nine scenarios on five real processes: double spend, leader crash under load, partition, replayed and forged transfers, unreliable network, two-node crashes, full restart and a lagging node |
+| Attacks on a real cluster | A forged vote with an enormous term is refused from another authority's certificate, from a wallet certificate and with no certificate, and the leader, every term and the ability to commit are unchanged. As a control, the same message does knock over a cluster started without TLS |
 | Offline auditor | After every scenario, re-reads each node's files and re-checks the hash chain, nonces, conservation, and that all five histories match |
 
 We use black and ruff for formatting and linting, pinned dependency versions, and continuous integration on Python 3.10.
@@ -176,52 +181,52 @@ We use black and ruff for formatting and linting, pinned dependency versions, an
 
 ### 8.1 Setup
 
-All measurements below were taken on one Linux machine (Intel Core i5-13420H, 12 logical CPUs, 15 GB of memory, node data on a local ext4 disk). All five nodes and the load generator run on that machine as separate processes, so the numbers include real gRPC, real `fsync` and real process crashes but **no real network latency**. Unless stated otherwise the Raft settings were: election timeout 150 to 300 ms, heartbeat every 30 ms, RPC timeout 150 ms and a snapshot every 1,000 entries. These are shorter than the defaults in the code (300 to 600 ms) so that failover is quick to measure. The scripts that produced the numbers are in the repository (`experiments/` and `analysis/`), and the summary tables of the runs are in the `experiment_tables/` folder next to this report.
+All measurements were taken on one Linux machine (Intel Core i5-13420H, 12 logical CPUs, 15 GB of memory, node data on a local ext4 disk) connected to mains power. All five nodes and the load generator run on that machine as separate processes, so the numbers include real gRPC, real mutual TLS, real `fsync` and real process crashes, but **no real network latency**. Unless stated otherwise the Raft settings were: election timeout 150 to 300 ms, heartbeat every 30 ms, RPC timeout 150 ms and a snapshot every 1,000 entries. An earlier set of runs with the laptop on battery, where the CPU was held near 1 GHz, was three to four times slower in every measurement, with or without TLS, so everything was repeated on mains power. The scripts that produced the numbers are in `experiments/` and `analysis/`, and the summary tables, for both mutual TLS and plaintext, are in `experiment_tables/` next to this report.
 
 ### 8.2 The four demo scenarios
 
-We ran the scripted demo (`python -m cluster.demo --auto`) on five real processes. Every step ends with a table of each node's role, term, commit index and state hash.
+We ran the scripted demo (`python -m cluster.demo --auto`) on five real processes with mutual TLS. Every step ends with a table of each node's role, term, commit index and state hash.
 
 | Scenario | What we did | What happened |
 |---|---|---|
 | S1 double spend | Alice (Rs 500) sends Rs 500 to Bob and Rs 500 to Carol at the same moment, both with nonce 1, through two different nodes | Exactly one transfer was applied (Carol, log index 2). The other was rejected as a bad nonce (Bob, log index 3). All five nodes showed the same state hash and the money total stayed Rs 17,000 |
 | S3 partition | Leader and one follower cut off from the other three; a transfer is sent to the cut-off leader | The cut-off leader answered `TIMEOUT` and did not claim success. The majority elected a new leader and committed a different transfer. After healing, the old leader discarded its uncommitted entry and all five nodes agreed again |
-| S2 leader killed under load | Six accounts paying continuously (about 210 commits per second); the leader is killed with SIGKILL after 4 s and restarted from its own disk 5 s later | Throughput dipped to 94 commits in the second of the failure and was back to about 210 the next second. All 2,857 acknowledged transfers were found on all five nodes (0 missing) and all five state hashes matched |
-| S9 lagging node | One follower killed; 3,000 more transfers committed by the other four in 5.6 s with snapshots every 500 entries; the follower restarted | It received a snapshot (`SNAPSHOT_INSTALLED` at index 5501, 18 ms) instead of replaying 3,000 entries, and its state hash matched the others |
+| S2 leader killed under load | Six accounts paying continuously (205 to 215 commits per second); the leader is killed with SIGKILL after 4 s and restarted from its own disk 5 s later | Throughput dipped to 113 commits in the second of the failure and was back to about 205 the next second. All 2,816 acknowledged transfers were found on all five nodes (0 missing) and all five state hashes matched |
+| S9 lagging node | One follower killed; 3,000 more transfers committed by the other four in 6.1 s with snapshots every 500 entries; the follower restarted | It received a snapshot (`SNAPSHOT_INSTALLED` at index 5500, 17 ms) instead of replaying 3,000 entries, and its state hash matched the others |
 
-Finally the demo stops every node and runs the offline auditor on the five data directories. It re-checked each node's hash chain, nonces and conservation of money, and compared the five histories. All five nodes passed (`AUDIT n1` to `n5: PASS`, total balance 1,700,000 of 1,700,000 paise on each, `CROSS-CHECK: PASS` over 367 compared log indexes).
+Finally the demo stops every node and runs the offline auditor on the five data directories. It re-checked each node's hash chain, nonces and conservation of money, and compared the five histories. All five nodes passed (`AUDIT n1` to `n5: PASS`, `CROSS-CHECK: PASS` over 325 compared log indexes).
 
 ### 8.3 Commit latency
 
-Latency is measured at the client from sending the transfer to receiving `COMMITTED`. The load generator is open-loop (Poisson arrivals) over 500 funded accounts, 30 seconds per offered load.
+Latency is measured at the client, from sending the transfer to receiving `COMMITTED`. The load generator is open-loop (Poisson arrivals) over 500 funded accounts, 30 seconds per offered load.
 
 | Offered load (tx/s) | Committed (tx/s) | p50 (ms) | p95 (ms) | p99 (ms) |
 |---|---|---|---|---|
-| 50 | 51 | 10.1 | 15.2 | 18.9 |
-| 100 | 102 | 9.9 | 17.0 | 23.9 |
-| 200 | 202 | 8.8 | 19.3 | 25.3 |
-| 400 | 402 | 8.5 | 27.6 | 43.6 |
-| 800 | 584 | 840.2 | 991.0 | 1064.8 |
-| 1200 | 561 | 876.9 | 1006.2 | 1120.5 |
+| 50 | 51 | 10.4 | 16.0 | 18.9 |
+| 100 | 102 | 11.0 | 19.4 | 23.9 |
+| 200 | 202 | 10.1 | 25.6 | 34.8 |
+| 400 | 402 | 18.2 | 145.9 | 253.6 |
+| 800 | 479 | 991.9 | 1182.1 | 1240.4 |
+| 1200 | 462 | 1023.9 | 1251.1 | 1298.1 |
 
 ![Commit latency percentiles against offered load](fig_latency_percentiles.png)
 
-Up to 400 transfers per second every request commits, with a median of about 9 to 10 ms and a 99th percentile under 45 ms. Beyond that the cluster saturates at roughly 560 to 590 transfers per second. Requests then queue and latency jumps to about a second. The saturation point depends on the machine: here the five nodes and the load generator share one CPU and one disk. We did not profile what limits throughput; likely contributors are the `fsync` that every commit needs on the leader and on a majority of followers, and the shared CPU.
+Up to 200 transfers per second every request commits, with a median of 10 to 11 ms and a 99th percentile of 35 ms or less. At 400 the tail has started to grow (99th percentile 254 ms), and from 800 on the cluster saturates at about 460 to 480 transfers per second, where requests queue up and latency is around a second. We did not profile what limits throughput. Likely causes are the `fsync` that every commit needs on the leader and on a majority of followers, and the shared CPU.
 
 ![Cumulative distribution of commit latency](fig_latency_cdf.png)
 
 ### 8.4 Leader failover
 
-In each of five runs we started a fresh cluster under steady closed-loop load (8 clients), killed the current leader with SIGKILL 10 s into the load, and polled every node every 10 ms until one reported itself leader in a higher term. Election time is from the kill to that moment. Unavailability is from the kill to the first successful commit.
+In each of five runs we started a fresh cluster under steady closed-loop load (8 clients), killed the current leader with SIGKILL 10 s into the load, and polled every node every 10 ms until one reported itself leader in a higher term. Election time is from the kill to that moment; unavailability is from the kill to the first successful commit.
 
 | Metric | Mean | Median | Min | Max |
 |---|---|---|---|---|
-| Election time (ms) | 218.7 | 234.0 | 189.2 | 235.1 |
-| Unavailability (ms) | 223.1 | 235.8 | 190.5 | 240.4 |
+| Election time (ms) | 242.1 | 241.9 | 207.9 | 279.0 |
+| Unavailability (ms) | 240.4 | 240.2 | 208.2 | 275.2 |
 
 ![Throughput around a leader failure](fig_failover_throughput.png)
 
-A new leader was elected in about 190 to 235 ms in every run, and commits resumed within about 10 ms of that (within 2 to 5 ms in four of the five runs). This is consistent with the configured election timeout of 150 to 300 ms: a follower must first notice that heartbeats have stopped, which takes at least the minimum timeout, so election time is bounded below by that setting. With the code's default 300 to 600 ms timeout we would expect the election time to grow roughly in proportion; we did not measure it. The p99 commit latency over the whole run stayed between 24 and 34 ms.
+A new leader was elected 208 to 279 ms after the kill and commits resumed after 208 to 275 ms; the two measurements agree to within the polling resolution. These times are bounded from below by the election timeout, since a follower has to notice that heartbeats have stopped. With the code's default 300 to 600 ms timeout we would expect the election time to grow roughly in proportion; we did not measure it.
 
 ![Election time and unavailability across the five runs](fig_failover_times.png)
 
@@ -231,18 +236,34 @@ For each log length and each snapshot setting we built a log of that length, kil
 
 | Log length | Snapshots | Restore (ms) | Local replay (ms) | Catch-up (ms) | Total, mean (ms) |
 |---|---|---|---|---|---|
-| 10,000 | off (full replay) | 0 | 1,320 | 654 | 1,974 |
-| 10,000 | every 1,000 | 3.5 | 41.8 | 434 | 479 |
-| 50,000 | off (full replay) | 0 | 6,128 | 464 | 6,592 |
-| 50,000 | every 1,000 | 13.4 | 125 | 628 | 767 |
+| 10,000 | off (full replay) | 0 | 1,340 | 921 | 2,261 |
+| 10,000 | every 1,000 | 3.9 | 41.7 | 800 | 846 |
+| 50,000 | off (full replay) | 0 | 6,296 | 930 | 7,226 |
+| 50,000 | every 1,000 | 15.2 | 128 | 647 | 790 |
 
 ![Recovery time against log length](fig_recovery_total.png)
 
-Without snapshots, recovery time grows in proportion to the log length because the whole history is replayed: about 6.6 s at 50,000 entries. With snapshots it stays under 1 s, because only the entries after the last snapshot (at most 1,000) are replayed. Snapshot recovery was about 4 times faster at 10,000 entries and about 8.6 times faster at 50,000 entries. We did not run the 100,000-entry case in this set of runs.
+Without snapshots, recovery time grows in proportion to the log length because the whole history is replayed: about 7.2 s at 50,000 entries. With snapshots only the entries after the last snapshot are replayed, so recovery stays under a second: about 9 times faster at 50,000 entries.
 
 ![Recovery phases](fig_recovery_phases.png)
 
-### 8.6 A performance bug found by measurement
+### 8.6 What mutual TLS costs
+
+We repeated the three experiments with TLS switched off (`--no-tls`), alternating the two settings on the same machine so that any drift in the laptop's speed affects both.
+
+| | No TLS | Mutual TLS |
+|---|---|---|
+| Election time after leader kill, mean of 5 (ms) | 254 | 242 |
+| Latency at 50 tx/s, p50 / p99 (ms) | 10.6 / 19.7 | 10.4 / 18.9 |
+| Latency at 200 tx/s, p99 (ms) | 63.4 | 34.8 |
+| Latency at 400 tx/s, p99 (ms) | 113.3 | 253.6 |
+| Saturation throughput (tx/s) | 479 | 479 |
+| Recovery, 50,000 entries, full replay (ms) | 7,362 | 7,226 |
+| Recovery, 50,000 entries, snapshots (ms) | 591 | 790 |
+
+Failover time, latency at low load, saturation throughput and the recovery of a full replay are the same with and without TLS, within the variation between runs; the 99th percentile at 200 transfers per second is even lower with TLS, which shows how large that variation is. Two results are worse with TLS: the 99th percentile at 400 transfers per second (254 ms against 113 ms, but a single 30-second run per setting, close to the saturation point where small differences are amplified) and the catch-up part of recovery with snapshots (about 0.2 s longer, over three runs). Connections between nodes are long-lived, so the handshake is paid once, which is probably why the cost is small; we did not test that.
+
+### 8.7 A performance bug found by measurement
 
 A teammate's recovery experiment showed that with snapshots on, committing 1,000 entries while one follower was down took about four times longer than with snapshots off. Our simulated Raft tests did not catch this, because they use in-memory storage, where reading a snapshot costs nothing.
 
@@ -263,6 +284,8 @@ Times are for committing 1,000 entries with one follower down. These were measur
 
 **Crash faults only.** A node that lies, for example by forging a log entry, is outside our model. The hash chain lets honest nodes detect that a node's history differs by comparing with each other, but with crash-fault consensus it cannot stop a malicious majority from rewriting history. Tolerating Byzantine nodes would need a protocol such as PBFT with n of at least 3f + 1 nodes and more messages per decision.
 
+**What TLS does not cover.** Mutual TLS keeps outsiders out, but a node that holds a valid certificate and misbehaves is still outside our model. Private keys and certificates are plain files protected only by file permissions. A signed transfer does not name the cluster it is meant for, so a transfer valid on one LedgerNet cluster could be replayed on another with the same accounts; closing that would change the frozen transfer format.
+
 **Fixed membership.** The five nodes are fixed. Adding or removing nodes would need Raft's membership-change protocol.
 
 **Local balance reads.** A balance query reads the answering node's local copy, which may be a moment behind the latest committed transfer. Reads that are guaranteed to be fully up to date (Raft's ReadIndex) are not implemented.
@@ -277,7 +300,7 @@ Times are for committing 1,000 entries with one follower down. These were measur
 
 | Member | Work |
 |---|---|
-| Pranjal Garg | Raft consensus (`RaftNode`: election, replication, commit rule, apply loop, recovery, snapshots and InstallSnapshot, PreVote, CheckQuorum), the simulated clock, network and cluster test lab with its invariant checker and chaos driver, the repository bootstrap of the shared contracts, the Raft design note, and the snapshot-resend fix |
+| Pranjal Garg | Raft consensus (`RaftNode`: election, replication, commit rule, apply loop, recovery, snapshots and InstallSnapshot, PreVote, CheckQuorum), the simulated clock, network and cluster test lab with its invariant checker and chaos driver, the mutual-TLS hardening and its tests, the repository bootstrap of the shared contracts, the Raft design note, and the snapshot-resend fix |
 | Anushka Sinha | Transfer format and signatures, the SQLite ledger and its differential test against the reference ledger, the hash chain, the write-ahead log, snapshot files and crash tests, the offline auditor, the load generator, analysis scripts and plots |
 | Vansh Goyal | Protocol Buffers and gRPC transport with fault injection, the Ledger and Admin services, the node process, the client library and wallet, the cluster launcher, the end-to-end scenarios S1 to S9, the experiment scripts and the live demo |
 
@@ -285,7 +308,7 @@ The three of us worked against frozen interfaces with in-memory stand-ins, so ea
 
 ## 11. Conclusion
 
-LedgerNet shows that a payment ledger can be kept consistent across five ordinary processes with no central server. Raft gives every node the same order of transfers, a deterministic ledger turns that order into identical balances, and a write-ahead log with snapshots lets any node restart from its own disk. In our runs a conflicting pair of transfers resolved the same way on all five nodes, a killed leader was replaced in about 200 ms with no acknowledged transfer lost, a minority partition could not commit anything, and snapshots cut recovery of a 50,000-entry log from 6.6 s to under 0.8 s. The repository has 810 automated test cases, including the end-to-end scenarios and 200 seeded chaos runs of the Raft engine, and an independent auditor confirms agreement after every scenario.
+LedgerNet shows that a payment ledger can be kept consistent across five ordinary processes with no central server. Raft gives every node the same order of transfers, a deterministic ledger turns that order into identical balances, and a write-ahead log with snapshots lets any node restart from its own disk. In our runs a conflicting pair of transfers resolved the same way on all five nodes, a killed leader was replaced in about 240 ms with no acknowledged transfer lost, a minority partition could not commit anything, an outsider's forged messages were refused, and snapshots cut recovery of a 50,000-entry log from 7.2 s to about 0.8 s, with a cost from mutual TLS that we could barely measure. The repository has 867 automated test cases, including 24 end-to-end tests and 200 seeded chaos runs of the Raft engine, and an independent auditor confirms agreement after every scenario.
 
 The most useful lesson was how different the two kinds of testing were. The simulated lab gave us fast, repeatable checking of the safety rules, while only runs on real storage and real processes exposed a performance bug and a Python-version-specific shutdown bug. Future work includes distributing nodes over separate machines, ReadIndex reads, chunked snapshots, and a Byzantine-tolerant variant.
 

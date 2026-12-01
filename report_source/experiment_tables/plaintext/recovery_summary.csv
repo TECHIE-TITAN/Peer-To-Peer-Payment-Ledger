@@ -1,0 +1,5 @@
+platform,snapshot_interval,log_length,restore_ms_mean,local_replay_ms_mean,catchup_ms_mean,total_ms_mean,total_ms_median,runs
+laptop,0,10000,0.0,1323.5,724.4,2047.9,2185.3,3
+laptop,0,50000,0.0,6257.6,1104.3,7361.9,7410.2,3
+laptop,1000,10000,4.0,44.6,491.0,539.6,305.0,3
+laptop,1000,50000,16.5,43.5,531.1,591.2,318.3,3
