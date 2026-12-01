@@ -68,7 +68,7 @@
         \item A bank keeps all balances on \key{one computer}
         \item It crashes, everything \key{stops}
         \item So we keep the ledger on \key{5 computers}
-        \item They must \key{always agree}
+        \item They must \key{always agree}: this is \key{distributed consensus}
       \end{itemize}
     \end{column}
     \begin{column}{0.52\textwidth}
@@ -94,6 +94,8 @@
     \item All 5 nodes \key{agree}
     \item A confirmed payment \key{survives 2 crashed nodes}
   \end{enumerate}
+  \vfill
+  \centering\small The three properties of consensus: \key{agreement}, \key{validity}, \key{termination}.
 \end{frame}
 
 % ================= 4. The main idea
@@ -104,7 +106,7 @@
         \item All nodes keep the same list of payments: the \key{log}
         \item Every payment has a \key{fixed place} in it
         \item Same list + same rules = \key{same balances}
-        \item \key{Raft} makes the 5 nodes agree on the list
+        \item \key{Raft} makes the 5 nodes agree on the list. It does the same job as \key{Paxos}, with one leader
       \end{itemize}
     \end{column}
     \begin{column}{0.45\textwidth}
@@ -135,6 +137,7 @@
         \item Leader sends each payment to the followers
         \item Saved by 3 of 5 = \key{committed}
         \item Majority of 3, so \key{2 can fail}
+        \item Each election is a \key{term}, like a Paxos proposal number
       \end{itemize}
     \end{column}
     \begin{column}{0.45\textwidth}
@@ -153,24 +156,6 @@
     \end{column}
   \end{columns}
 \end{frame}
-
-% ================= Raft and Paxos (course, Lecture 15)
-\begin{frame}{Raft and Paxos}
-  \begin{center}
-  \renewcommand{\arraystretch}{1.6}
-  \begin{tabular}{p{5.6cm}p{5.6cm}}
-    \key{\large Paxos (course)} & \key{\large Raft (ours)}\\ \hline
-    Proposal number & \key{Term}\\
-    Prepare / Promise & \key{RequestVote}\\
-    Accepted by a majority & \key{AppendEntries}, 3 of 5\\
-    Stable storage & \key{Write-ahead log}, \texttt{fsync}\\
-    One proposer for progress & \key{One leader}
-  \end{tabular}
-  \end{center}
-  \vspace{2mm}
-  \centering\small Raft is equivalent to Multi-Paxos, with a leader built in.
-\end{frame}
-
 
 % ================= 5. How one payment travels
 \begin{frame}{How one payment travels}
@@ -191,7 +176,7 @@
   \begin{columns}[T]
     \begin{column}{0.32\textwidth}
       \begin{tikzpicture}\node[box,text width=\linewidth-12pt,minimum height=4.6cm,align=center,anchor=north]
-        {\key{\large Node crashes}\\[2mm] Everything is saved to disk first. It restarts where it stopped.};\end{tikzpicture}
+        {\key{\large Node crashes}\\[2mm] A \key{fail-stop} fault. Everything is saved to disk first, so it restarts where it stopped.};\end{tikzpicture}
     \end{column}
     \begin{column}{0.32\textwidth}
       \begin{tikzpicture}\node[box,text width=\linewidth-12pt,minimum height=4.6cm,align=center,anchor=north]
@@ -199,33 +184,10 @@
     \end{column}
     \begin{column}{0.32\textwidth}
       \begin{tikzpicture}\node[box,text width=\linewidth-12pt,minimum height=4.6cm,align=center,anchor=north]
-        {\key{\large Network splits}\\[2mm] The side without 3 nodes \key{refuses} new payments. The other side carries on.};\end{tikzpicture}
+        {\key{\large Network splits}\\[2mm] The side without 3 nodes \key{refuses} new payments. The other side carries on. \key{Safe always}, live when the network is calm.};\end{tikzpicture}
     \end{column}
   \end{columns}
 \end{frame}
-
-% ================= Why it works, and why crashes only (course, Lectures 14, 15)
-\begin{frame}{Why it works, and why crashes only}
-  \begin{columns}[T]
-    \begin{column}{0.5\textwidth}
-      {\Large\key{FLP}}
-      \begin{itemize}\setlength\itemsep{1.2ex}
-        \item Async network + 1 crash: agreement can \key{never be guaranteed}
-        \item Raft is always \key{safe}, and makes progress when the network is calm
-        \item \key{Random timeouts} and one leader avoid endless competing votes
-      \end{itemize}
-    \end{column}
-    \begin{column}{0.5\textwidth}
-      {\Large\key{Fault model}}
-      \begin{itemize}\setlength\itemsep{1.2ex}
-        \item Crashes: need a majority, $n \ge 2f+1$. 5 nodes, $f=2$
-        \item Liars (Byzantine): need $n > 3f$. 1 liar needs 4 nodes, 2 need 7
-        \item We chose \key{crashes only}
-      \end{itemize}
-    \end{column}
-  \end{columns}
-\end{frame}
-
 
 % ================= 8. The ledger rules
 \begin{frame}{The ledger rules}
@@ -237,6 +199,7 @@
         \item The \key{balance} must cover the amount
         \item Every node uses the \key{same rules}
         \item A running \key{hash} of all entries: equal hash = same history
+        \item A transfer is \key{atomic} and \key{durable}: saved to disk before we reply
       \end{itemize}
     \end{column}
     \begin{column}{0.4\textwidth}
@@ -252,22 +215,6 @@
   \end{columns}
 \end{frame}
 
-% ================= A transfer is a transaction (course, Lecture 16)
-\begin{frame}{A transfer is a transaction}
-  \begin{center}
-  \renewcommand{\arraystretch}{1.5}
-  \begin{tabular}{r@{\hspace{6mm}}l}
-    \key{\large Atomicity}    & debit and credit happen together or not at all\\
-    \key{\large Consistency}  & total money never changes\\
-    \key{\large Isolation}    & one transfer at a time, in log order\\
-    \key{\large Durability}   & saved with \texttt{fsync} before we reply
-  \end{tabular}
-  \end{center}
-  \vspace{2mm}
-  \centering\small No two-phase commit needed: one replicated ledger holds both accounts.
-\end{frame}
-
-
 % ================= 9. Security
 \begin{frame}{Security}
   \begin{columns}[T]
@@ -282,7 +229,7 @@
     \begin{column}{0.5\textwidth}
       {\Large\key{Not covered}}
       \begin{itemize}\setlength\itemsep{1.2ex}
-        \item Nodes that \key{lie}: we handle crashes only
+        \item \key{Byzantine} nodes that lie: they need $n > 3f$, we handle crashes only
         \item Keys stored as plain files
         \item A payment does not name its cluster
       \end{itemize}
