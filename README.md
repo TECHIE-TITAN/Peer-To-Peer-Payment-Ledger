@@ -98,7 +98,7 @@ keys at rest are not passphrase-protected, and a signed transfer has no cluster 
 ## Experiments
 
 ```bash
-python -m experiments.failover --runs 10
+python -m experiments.failover --runs 10                       # add --no-tls to measure a plaintext cluster instead
 python -m experiments.latency --rates 50 100 200 400 800 1200
 python -m experiments.recovery --lengths 10000 50000 --intervals 0 1000 --runs 3
 python analysis/failover.py results/failover/<timestamp> --out results/figures

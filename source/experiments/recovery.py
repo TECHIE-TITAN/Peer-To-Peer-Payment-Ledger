@@ -121,7 +121,7 @@ async def amain(args: argparse.Namespace) -> None:
             raft = raft_settings(args, snapshot_interval=interval)
             with tempfile.TemporaryDirectory(prefix="ledgernet-recovery-") as work:
                 async with bench_cluster(
-                    work, n_nodes=args.nodes, accounts=args.accounts, raft=raft
+                    work, n_nodes=args.nodes, accounts=args.accounts, raft=raft, tls=not args.no_tls
                 ) as bench:
                     filler = Filler(bench, args.concurrency, args.seed)
                     await filler.run(length)

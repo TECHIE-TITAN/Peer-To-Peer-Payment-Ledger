@@ -63,7 +63,7 @@ async def one_run(args: argparse.Namespace, run_dir: Path, run_no: int) -> dict:
     run_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="ledgernet-failover-") as work:
         async with bench_cluster(
-            work, n_nodes=args.nodes, accounts=args.accounts, raft=raft_settings(args)
+            work, n_nodes=args.nodes, accounts=args.accounts, raft=raft_settings(args), tls=not args.no_tls
         ) as bench:
             cluster = bench.cluster
             load = asyncio.create_task(

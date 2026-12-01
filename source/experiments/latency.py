@@ -34,7 +34,11 @@ async def amain(args: argparse.Namespace) -> None:
         run_dir = out / f"rate_{rate:g}"
         with tempfile.TemporaryDirectory(prefix="ledgernet-latency-") as work:
             async with bench_cluster(
-                work, n_nodes=args.nodes, accounts=args.accounts, raft=raft_settings(args)
+                work,
+                n_nodes=args.nodes,
+                accounts=args.accounts,
+                raft=raft_settings(args),
+                tls=not args.no_tls,
             ) as bench:
                 summary = await run_load(
                     bench,

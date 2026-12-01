@@ -90,7 +90,7 @@ Nodes also take `--consensus single --storage memory --ledger reference` to run 
 figures and tables under `results/figures/`.
 
 ```bash
-python -m experiments.failover --runs 10        # kill the leader under load; election time, unavailability
+python -m experiments.failover --runs 10                       # add --no-tls to measure a plaintext cluster instead        # kill the leader under load; election time, unavailability
 python -m experiments.latency --rates 50 100 200 400 800 1200
 python -m experiments.recovery --lengths 10000 50000 100000 --intervals 0 1000 --runs 5
 python analysis/failover.py results/failover/<timestamp> --out results/figures

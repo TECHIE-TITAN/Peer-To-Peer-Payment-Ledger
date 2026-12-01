@@ -44,6 +44,9 @@ def add_cluster_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--snapshot-interval", type=int, default=1000)
     p.add_argument("--platform", choices=["laptop", "rce"], default="laptop")
     p.add_argument("--seed", type=int, default=1)
+    p.add_argument(
+        "--no-tls", action="store_true", help="run the cluster without TLS, to measure what TLS costs"
+    )
     p.add_argument("--out-root", default="results", help="results go to <out-root>/<experiment>/<timestamp>")
 
 
@@ -87,12 +90,14 @@ class Bench:
 
 
 @asynccontextmanager
-async def bench_cluster(workdir: str, *, n_nodes: int, accounts: int, raft: dict) -> AsyncIterator[Bench]:
+async def bench_cluster(
+    workdir: str, *, n_nodes: int, accounts: int, raft: dict, tls: bool = True
+) -> AsyncIterator[Bench]:
     """A started cluster with funded benchmark accounts, stopped gracefully on exit."""
     keys_dir = str(Path(workdir) / "keys")
     genesis_path = str(Path(workdir) / "genesis.json")
     make_bench_accounts(accounts, BALANCE_PAISE, keys_dir, genesis_path)
-    config = write_local_config(workdir, genesis_path, n_nodes=n_nodes, raft=raft)
+    config = write_local_config(workdir, genesis_path, n_nodes=n_nodes, raft=raft, tls=tls)
     cluster = Cluster(config, cwd=ROOT)
     try:
         await cluster.start_all()
