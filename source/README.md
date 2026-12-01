@@ -74,6 +74,7 @@ python -m cluster.demo --only s1 s3
 **A cluster and the wallet CLI.** `cluster/cluster.local.yaml` describes five nodes on ports 50051 to 50055.
 
 ```bash
+python -m ledgernet.net.tls generate pki n1 n2 n3 n4 n5     # once: the cluster's certificates (see Security)
 python -m ledgernet.client.wallet keygen alice bob
 python -m ledgernet.client.wallet genesis --out config/genesis.json alice=500 bob=500
 for i in 1 2 3 4 5; do python -m ledgernet.node --config cluster/cluster.local.yaml --id n$i & done
@@ -98,6 +99,27 @@ python analysis/recovery.py results/recovery/<timestamp>/recovery.csv --out resu
 ```
 
 Set `GRPC_ENABLE_FORK_SUPPORT=0` to hide a harmless gRPC warning about forking.
+
+## Security
+
+The cluster runs over **mutual TLS** whenever its YAML has a `tls: {dir: pki}` section (`cluster/cluster.local.yaml`
+does, and the launcher, the demo and the tests create certificates automatically).
+
+| Who | Certificate | May use |
+|---|---|---|
+| a node (`n1` to `n5`) | its own | the Raft service, and only with its own id in the message (n2 cannot vote or lead as n3) |
+| the operator | `admin` | the Admin (fault-injection) service |
+| a wallet or load generator | `client` | the Ledger service |
+
+A caller without a certificate signed by the cluster CA is refused during the TLS handshake. The Admin service is not
+served at all unless a node is started with `--enable-admin` (the launcher does, for the demo and the tests), and each
+node binds to the host in its config (`127.0.0.1` for a local cluster), not to every interface. The wallet reads its
+certificate from the config's `tls` section, or from `--tls-dir`. Delete the `tls` section to run without TLS; a node
+then logs a warning, because anyone who can reach its port could forge Raft messages or inject faults.
+
+TLS decides who may reach a node. The money is protected separately: every transfer carries its sender's Ed25519
+signature and a nonce, and every node re-checks both. Still out of scope: nodes that lie (crash faults only), private
+keys at rest are not passphrase-protected, and a signed transfer has no cluster id, so it is not bound to one cluster.
 
 ## Status
 

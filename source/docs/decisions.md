@@ -9,6 +9,16 @@ Open decisions from the team guide, with the choice made and why. Update the sta
 | 3 | Balance reads | Read the node's local copy; may be a moment behind. Linearizable reads (ReadIndex) are a stretch goal | Decided (P) | Local reads need nothing from Raft. ReadIndex can be added later through a `CONTRACT:` PR. |
 | 4 | "Tamper-proof" wording | "With crash faults only, the hash chain detects a rewritten history by comparing nodes, but it cannot stop a malicious majority from rewriting it." | Proposed (P and A) | Honest about what a crash-fault design guarantees. A to confirm for the report. |
 
+## Security decisions
+
+| Decision | Choice | Why |
+|---|---|---|
+| Who may talk to a node | Mutual TLS with a small cluster CA: one certificate per node, one for the operator (`admin`), one for wallets (`client`). A caller without a certificate is refused at the handshake | Without it anyone who could reach a port could forge Raft messages (a huge term knocks the leader over, shown in `tests/e2e/test_security.py`) or call the fault-injection service. gRPC's Python API cannot make client certificates optional, so wallets hold one too. |
+| Raft authorization | A Raft message is accepted only from the certificate of the node id it names | A compromised or misused member cannot vote or lead as another node. |
+| Admin service | Not served unless `--enable-admin`; then only for the `admin` certificate | It can partition the cluster; only tests, demos and the operator need it. |
+| Bind address | The host in the cluster config, not every interface | The default local cluster is not reachable from the network. |
+| Not done | Nodes that lie (crash faults only); a cluster id inside signed transfers (would change the frozen transfer format and needs both teammates' agreement); passphrase-protected private keys | Out of scope or a contract change. Listed as limitations in the report. |
+
 ## P-level decisions (Raft)
 
 | Decision | Choice | Why |
