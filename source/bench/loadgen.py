@@ -41,6 +41,7 @@ from ledgernet.client import COMMITTED, NOT_APPLIED, PRECHECK_FAILED, LedgerClie
 from ledgernet.common.tx import encode_transfer, public_bytes, sign_transfer, tx_id
 from ledgernet.common.types import TxStatus
 from ledgernet.ledger.genesis import load_genesis
+from ledgernet.net.tls import CLIENT_IDENTITY, TlsSetup, load_tls
 
 CSV_COLUMNS = [
     "send_ts", "recv_ts", "latency_ms", "outcome", "tx_status", "attempts",
@@ -69,6 +70,7 @@ class LoadConfig:
     drain_timeout_s: float = 10.0
     backoff_initial_s: float = 0.05  # LedgerClient retry backoff; small values make failover timing finer
     backoff_max_s: float = 1.0
+    tls: TlsSetup | None = None  # the wallet certificate, when the cluster runs with TLS
 
 
 @dataclass
@@ -194,7 +196,9 @@ async def run_loadgen(cfg: LoadConfig) -> dict:
         raise ValueError("none of the given keys is funded in genesis")
     if cfg.mode == "closed" and cfg.clients > len(senders):
         raise ValueError(f"{cfg.clients} clients need at least as many accounts (have {len(senders)})")
-    client = LedgerClient(cfg.nodes, backoff_initial_s=cfg.backoff_initial_s, backoff_max_s=cfg.backoff_max_s)
+    client = LedgerClient(
+        cfg.nodes, backoff_initial_s=cfg.backoff_initial_s, backoff_max_s=cfg.backoff_max_s, tls=cfg.tls
+    )
     run = _Run(cfg, client, sorted(cfg.genesis), random.Random(cfg.seed))
     try:
         nonces = await asyncio.gather(*(client.get_account(s.pub) for s in senders))
@@ -288,6 +292,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--platform", choices=["laptop", "rce"], default="laptop")
     p.add_argument("--backoff-initial-ms", type=float, default=50.0, help="client retry backoff, first step")
     p.add_argument("--backoff-max-ms", type=float, default=1000.0, help="client retry backoff, ceiling")
+    p.add_argument(
+        "--tls-dir", help="cluster certificate directory (uses its client certificate); default: plaintext"
+    )
     p.add_argument("--out", required=True)
     args = p.parse_args(argv)
 
@@ -309,6 +316,7 @@ def main(argv: list[str] | None = None) -> int:
         platform=args.platform,
         backoff_initial_s=args.backoff_initial_ms / 1000,
         backoff_max_s=args.backoff_max_ms / 1000,
+        tls=load_tls(args.tls_dir, CLIENT_IDENTITY) if args.tls_dir else None,
     )
     summary = asyncio.run(run_loadgen(cfg))
     print(json.dumps(summary, indent=2))

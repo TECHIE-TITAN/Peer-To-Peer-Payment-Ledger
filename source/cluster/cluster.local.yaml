@@ -1,5 +1,9 @@
 # Five nodes on one machine. Run from source/ (the folder with the Makefile); paths are relative to it.
 genesis: config/genesis.json
+# Mutual TLS. Create the certificates once with:  python -m ledgernet.net.tls generate pki n1 n2 n3 n4 n5
+# (remove this section to run without TLS, which leaves every port open to anyone who can reach it).
+tls:
+  dir: pki
 raft:
   election_timeout_min_ms: 300
   election_timeout_max_ms: 600

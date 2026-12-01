@@ -26,6 +26,7 @@ from ledgernet.client.client import COMMITTED, NOT_APPLIED, PRECHECK_FAILED, Led
 from ledgernet.common.tx import encode_transfer, public_bytes, sign_transfer, tx_id
 from ledgernet.common.types import TxStatus
 from ledgernet.ledger.genesis import dump_genesis
+from ledgernet.net.tls import CLIENT_IDENTITY, TlsError, TlsSetup, load_tls
 from ledgernet.node_config import load_cluster_config
 
 DEFAULT_KEYS_DIR = "keys"
@@ -128,6 +129,23 @@ def build_genesis(entries: list[str], keys_dir: str = DEFAULT_KEYS_DIR) -> dict[
 # ---- commands
 
 
+def _client_tls(args: argparse.Namespace) -> TlsSetup | None:
+    """The wallet's certificate: from --tls-dir, else from the `tls:` section of the cluster config it reads nodes
+    from, else none (a plaintext cluster)."""
+    directory = args.tls_dir
+    if directory is None and not args.nodes:
+        try:
+            directory = load_cluster_config(args.config).tls_dir
+        except (OSError, ValueError):
+            directory = None  # _node_addresses reports an unreadable config
+    if directory is None:
+        return None
+    try:
+        return load_tls(directory, CLIENT_IDENTITY)
+    except TlsError as exc:
+        raise WalletError(str(exc)) from None
+
+
 def _node_addresses(args: argparse.Namespace) -> list[str]:
     if args.nodes:
         return [a.strip() for a in args.nodes.split(",") if a.strip()]
@@ -156,7 +174,9 @@ def _cmd_genesis(args: argparse.Namespace) -> int:
 
 async def _cmd_balance(args: argparse.Namespace) -> int:
     pub = resolve_public_key(args.who, args.keys_dir)
-    async with LedgerClient(_node_addresses(args), rpc_timeout_s=args.timeout) as client:
+    async with LedgerClient(
+        _node_addresses(args), rpc_timeout_s=args.timeout, tls=_client_tls(args)
+    ) as client:
         balance, nonce = await client.get_account(pub, args.node)
     print(f"{args.who}: Rs {format_rupees(balance)}  (last nonce {nonce})")
     return 0
@@ -168,7 +188,9 @@ async def _cmd_send(args: argparse.Namespace) -> int:
     amount = parse_rupees(args.rupees)
     if amount == 0:
         raise WalletError("amount must be greater than zero")
-    async with LedgerClient(_node_addresses(args), rpc_timeout_s=args.timeout) as client:
+    async with LedgerClient(
+        _node_addresses(args), rpc_timeout_s=args.timeout, tls=_client_tls(args)
+    ) as client:
         nonce = args.nonce
         if nonce is None:
             _, last = await client.get_account(public_bytes(priv), args.node)
@@ -208,7 +230,9 @@ def format_status_table(statuses: dict) -> str:
 
 
 async def _cmd_status(args: argparse.Namespace) -> int:
-    async with LedgerClient(_node_addresses(args), rpc_timeout_s=args.timeout) as client:
+    async with LedgerClient(
+        _node_addresses(args), rpc_timeout_s=args.timeout, tls=_client_tls(args)
+    ) as client:
         statuses = await client.status_all()
     print(format_status_table(statuses))
     return 0 if any(s is not None for s in statuses.values()) else 1
@@ -222,6 +246,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--keys-dir", default=DEFAULT_KEYS_DIR)
     p.add_argument("--config", default=DEFAULT_CONFIG, help="cluster YAML to read node addresses from")
     p.add_argument("--nodes", help="comma-separated host:port list (overrides --config)")
+    p.add_argument(
+        "--tls-dir", help="directory with the cluster certificates (default: the tls section of --config)"
+    )
     p.add_argument("--node", help="ask this one node (host:port) instead of the leader / first node")
     p.add_argument("--timeout", type=float, default=6.0, help="per-RPC timeout in seconds")
     sub = p.add_subparsers(dest="command", required=True)

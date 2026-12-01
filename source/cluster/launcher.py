@@ -33,6 +33,7 @@ import yaml
 from ledgernet.client import LedgerClient
 from ledgernet.gen import ledgernet_pb2 as pb
 from ledgernet.gen import ledgernet_pb2_grpc as pb_grpc
+from ledgernet.net.tls import ADMIN_IDENTITY, CLIENT_IDENTITY, TlsSetup, generate_pki, load_tls
 from ledgernet.node_config import ClusterConfig, load_cluster_config
 
 POLL_S = 0.05
@@ -73,7 +74,15 @@ class Cluster:
         self._python = python or sys.executable
         self._procs: dict[str, subprocess.Popen] = {}
         self._logs: dict[str, Any] = {}
-        self._client = LedgerClient(self.config.addresses(), rpc_timeout_s=2.0)
+        # With a tls: section in the config the launcher acts as a wallet (the "client" certificate) for reads and
+        # transfers and as the operator (the "admin" certificate) for fault injection.
+        self.client_tls: TlsSetup | None = (
+            load_tls(self.config.tls_dir, CLIENT_IDENTITY) if self.config.tls_dir else None
+        )
+        self._admin_tls: TlsSetup | None = (
+            load_tls(self.config.tls_dir, ADMIN_IDENTITY) if self.config.tls_dir else None
+        )
+        self._client = LedgerClient(self.config.addresses(), rpc_timeout_s=2.0, tls=self.client_tls)
         self._admin_channels: dict[str, grpc.aio.Channel] = {}
 
     async def __aenter__(self) -> Cluster:  # noqa: PYI034 (typing.Self needs Python 3.11)
@@ -92,6 +101,13 @@ class Cluster:
 
     def address(self, node_id: str) -> str:
         return self.config.node(node_id).address
+
+    def channel(self, node_id: str) -> grpc.aio.Channel:
+        """A new channel to one node, as a wallet would open it (use it as `async with cluster.channel(n) as ch`)."""
+        address = self.address(node_id)
+        return (
+            self.client_tls.secure_channel(address) if self.client_tls else grpc.aio.insecure_channel(address)
+        )
 
     def data_dir(self, node_id: str) -> str:
         return self.config.node(node_id).data_dir
@@ -262,7 +278,13 @@ class Cluster:
     def _admin(self, node_id: str) -> pb_grpc.AdminStub:
         channel = self._admin_channels.get(node_id)
         if channel is None:
-            channel = self._admin_channels[node_id] = grpc.aio.insecure_channel(self.address(node_id))
+            address = self.address(node_id)
+            channel = (
+                grpc.aio.insecure_channel(address)
+                if self._admin_tls is None
+                else self._admin_tls.secure_channel(address)
+            )
+            self._admin_channels[node_id] = channel
         return pb_grpc.AdminStub(channel)
 
     async def set_faults(self, node_id: str, rules: Sequence[pb.FaultRule]) -> None:
@@ -336,10 +358,13 @@ def write_local_config(
     raft: dict | None = None,
     ports: Sequence[int] | None = None,
     submit_timeout_s: float = 5.0,
+    tls: bool = True,
 ) -> str:
     """Write a `cluster.yaml` for n nodes on 127.0.0.1 into `directory` and return its path.
 
-    Ports default to free ones picked now; data directories live under `directory`. Used by tests that need
+    Ports default to free ones picked now; data directories live under `directory`. With `tls` (the default) a
+    certificate authority and one certificate per node, plus the admin and client certificates, are created in
+    `directory`/pki and the config points at them; `tls=False` gives a plaintext cluster. Used by tests that need
     their own cluster; real runs use `cluster/cluster.local.yaml`.
     """
     if ports is None:
@@ -354,6 +379,10 @@ def write_local_config(
         ],
     }
     os.makedirs(directory, exist_ok=True)
+    if tls:
+        pki = os.path.join(directory, "pki")
+        generate_pki(pki, [n["id"] for n in doc["nodes"]])
+        doc["tls"] = {"dir": pki}
     path = os.path.join(directory, "cluster.yaml")
     with open(path, "w", encoding="utf-8") as f:
         yaml.safe_dump(doc, f)

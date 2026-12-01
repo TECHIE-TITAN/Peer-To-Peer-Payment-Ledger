@@ -57,10 +57,10 @@ COLUMNS = [
 ]
 
 
-async def wait_applied(address: str, target: int, timeout: float) -> float:
+async def wait_applied(address: str, target: int, timeout: float, tls=None) -> float:
     """Poll GetStatus every 10 ms until last_applied >= target; returns the time it was first seen."""
     deadline = time.monotonic() + timeout
-    async with new_channel(address) as channel:
+    async with new_channel(address, tls) as channel:
         stub = pb_grpc.LedgerStub(channel)
         while time.monotonic() < deadline:
             try:
@@ -95,7 +95,7 @@ async def trial(bench: Bench, filler: Filler, lag: int, timeout: float) -> tuple
     target = (await cluster.statuses())[leader].commit_index
     restarted = time.time()
     await cluster.start(victim, wait=False)
-    done = await wait_applied(cluster.address(victim), target, timeout)
+    done = await wait_applied(cluster.address(victim), target, timeout, cluster.client_tls)
     restore_ms, replay_ms, replay_ts = phases(cluster, victim, restarted)
     catchup_ms = max(0.0, (done - replay_ts) * 1000)
     return restore_ms, replay_ms, catchup_ms, lag_commit_ms

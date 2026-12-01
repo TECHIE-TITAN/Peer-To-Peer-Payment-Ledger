@@ -28,6 +28,7 @@ from ledgernet.client import COMMITTED
 from ledgernet.common.tx import encode_transfer, public_bytes, sign_transfer
 from ledgernet.common.types import TxStatus
 from ledgernet.ledger.genesis import load_genesis
+from ledgernet.net.tls import TlsSetup
 
 ROOT = str(Path(__file__).resolve().parents[1])
 BALANCE_PAISE = 100_000_000  # Rs 10 lakh per benchmark account: never runs dry in an experiment
@@ -108,7 +109,12 @@ async def run_load(bench: Bench, out_dir: Path, **fields) -> dict:
         k for k in sorted(load_keys(bench.keys_dir).values(), key=public_bytes) if public_bytes(k) in genesis
     ]
     cfg = LoadConfig(
-        nodes=bench.cluster.config.addresses(), genesis=genesis, keys=keys, out_dir=str(out_dir), **fields
+        nodes=bench.cluster.config.addresses(),
+        genesis=genesis,
+        keys=keys,
+        out_dir=str(out_dir),
+        tls=bench.cluster.client_tls,
+        **fields,
     )
     return await run_loadgen(cfg)
 
@@ -154,7 +160,9 @@ class Filler:
         await asyncio.gather(*(worker(g) for g in groups))
 
 
-def new_channel(address: str) -> grpc.aio.Channel:
-    """A channel that reconnects quickly: for polling a node that is restarting."""
+def new_channel(address: str, tls: TlsSetup | None = None) -> grpc.aio.Channel:
+    """A channel that reconnects quickly: for polling a node that is restarting. `tls` is the wallet identity."""
     options = [("grpc.initial_reconnect_backoff_ms", 50), ("grpc.max_reconnect_backoff_ms", 200)]
+    if tls is not None:
+        return tls.secure_channel(address, options)
     return grpc.aio.insecure_channel(address, options=options)

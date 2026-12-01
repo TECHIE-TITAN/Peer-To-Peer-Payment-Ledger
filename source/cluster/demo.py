@@ -18,7 +18,6 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-import grpc
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from cluster.launcher import Cluster, ClusterError, write_local_config
@@ -135,7 +134,7 @@ class Demo:
         await self.cluster.partition([[old, buddy]])
 
         self.say(f"Erin asks the cut-off leader {old} to pay Frank Rs 100 (nonce 1)...")
-        async with grpc.aio.insecure_channel(self.cluster.address(old)) as channel:
+        async with self.cluster.channel(old) as channel:
             response = await pb_grpc.LedgerStub(channel).SubmitTransfer(
                 pb.SubmitTransferRequest(command=erin.transfer(frank, 100 * RS, 1)), timeout=15
             )

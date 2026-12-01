@@ -24,6 +24,7 @@ import grpc
 from ledgernet.common.tx import DecodeError, decode_command, tx_id
 from ledgernet.gen import ledgernet_pb2 as pb
 from ledgernet.gen import ledgernet_pb2_grpc as pb_grpc
+from ledgernet.net.tls import TlsSetup
 
 Resp = pb.SubmitTransferResponse
 
@@ -53,7 +54,11 @@ class LedgerClient:
         rpc_timeout_s: float = 6.0,
         backoff_initial_s: float = 0.05,
         backoff_max_s: float = 1.0,
+        tls: TlsSetup | None = None,
     ) -> None:
+        # `tls` is the CA plus the ``client`` certificate (ledgernet.net.tls.load_tls(dir, "client")); None means a
+        # plaintext connection, for clusters started without TLS.
+        self._tls = tls
         # A mapping {name: "host:port"} gives nodes friendly names (used for `node=` and in SubmitResult).
         self._names: dict[str, str] = dict(addresses) if isinstance(addresses, Mapping) else {}
         addrs = list(self._names.values()) if isinstance(addresses, Mapping) else list(addresses)
@@ -90,7 +95,7 @@ class LedgerClient:
     def _stub(self, address: str) -> pb_grpc.LedgerStub:
         stub = self._stubs.get(address)
         if stub is None:
-            channel = grpc.aio.insecure_channel(address)
+            channel = self._tls.secure_channel(address) if self._tls else grpc.aio.insecure_channel(address)
             self._channels.append(channel)
             stub = self._stubs[address] = pb_grpc.LedgerStub(channel)
         return stub

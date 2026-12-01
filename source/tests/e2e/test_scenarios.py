@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import asyncio
 
-import grpc
 import pytest
 from e2e_support import RS, Wallet, finish
 
@@ -117,7 +116,7 @@ async def test_s5_forged_signature_never_changes_state(make_cluster, people):
     assert rejected.tx_status == TxStatus.REJECTED_BAD_SIGNATURE
 
     leader = await cluster.wait_for_leader()
-    async with grpc.aio.insecure_channel(cluster.address(leader)) as channel:  # bypass the precheck
+    async with cluster.channel(leader) as channel:  # bypass the precheck
         response = await pb_grpc.LedgerStub(channel).SubmitTransfer(
             pb.SubmitTransferRequest(command=bytes(forged), skip_precheck=True), timeout=10
         )
@@ -247,7 +246,7 @@ async def test_s3_minority_leader_commits_nothing_and_its_entry_is_discarded(mak
 
     # The stranded leader cannot reach a quorum: it must not report this transfer as committed.
     stranded = alice.transfer(carol, 100 * RS, nonce=1)
-    async with grpc.aio.insecure_channel(cluster.address(old)) as channel:
+    async with cluster.channel(old) as channel:
         response = await pb_grpc.LedgerStub(channel).SubmitTransfer(
             pb.SubmitTransferRequest(command=stranded), timeout=15
         )
